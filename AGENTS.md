@@ -1,6 +1,6 @@
 # Inspect — guidance for every coding agent
 
-Read `README.md`, `Docs/Product-Requirements.md`, `Docs/Security-and-Privacy.md` and `TODO.md` before editing anything. Inspect is Nick's personal developer tool; do not rename or overwrite sibling projects.
+Read `README.md`, `Docs/Tech-Stack-and-Engineering-Plan.md`, `Docs/Product-Requirements.md`, `Docs/Security-and-Privacy.md` and `TODO.md` before editing anything. Inspect is a personal, local-first developer tool; do not rename or overwrite sibling projects.
 
 ## Ground rules
 
@@ -14,6 +14,7 @@ Read `README.md`, `Docs/Product-Requirements.md`, `Docs/Security-and-Privacy.md`
 - **Keep `@inspect/core` pure.** No browser or Node globals in the core package; it is shared by the extension and MCP server and must be deterministic/testable.
 - **Never weaken redaction to make a test pass.** If a golden test fails, fix the parser or rule, not the mask.
 - **Do not commit build output, `node_modules`, tokens, `~/.inspect` data or real page captures.**
+- **No code file over 500 lines** (source, tests, CSS; D-027). `pnpm lint` enforces it for TS/JS. Split by responsibility into clearly named modules, never into arbitrary parts, and do not raise or disable the limit.
 - **Small changes, clear reasons.** When proposing changes include reason, files touched, tests run, privacy impact and remaining uncertainties.
 
 ## Build order expectations
@@ -31,3 +32,7 @@ Read `README.md`, `Docs/Product-Requirements.md`, `Docs/Security-and-Privacy.md`
 3. Run unit/golden tests, MCP contract tests and any relevant fixture proof.
 4. Inspect the diff for secret leakage, raw values in logs, and scope creep.
 5. Record evidence and unverified items; update `TODO.md` only when proof exists.
+
+For each release, also follow Docs/AI-Assisted-Shipping-and-Proof-of-Work.md for independent verification, privacy boundaries and safe public proof.
+
+Break mode is a follow-on feature per Docs/Break-Mode.md; never use it on unauthorized or production targets, perform uncontrolled probes, weaken security, or mutate real customer data. Preserve existing read-only defaults. Start with isolated synthetic localhost scenarios only.

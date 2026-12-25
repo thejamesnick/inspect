@@ -129,8 +129,8 @@ Config (global `~/.config/opencode/opencode.json`, project `opencode.json` or `.
     "servers": {
       "inspect": {
         "type": "local",
-        "command": ["node", "/Users/user/Desktop/Experiments/Inspect/packages/mcp-server/dist/index.js"],
-        "cwd": "/Users/user/Desktop/Experiments/Inspect"
+        "command": ["node", "/path/to/inspect/packages/mcp-server/dist/index.js"],
+        "cwd": "/path/to/inspect"
       }
     }
   }
@@ -140,7 +140,7 @@ Config (global `~/.config/opencode/opencode.json`, project `opencode.json` or `.
 Or via CLI (preserves unrelated config):
 
 ```sh
-opencode mcp add inspect --global -- node /Users/user/Desktop/Experiments/Inspect/packages/mcp-server/dist/index.js
+opencode mcp add inspect --global -- node /path/to/inspect/packages/mcp-server/dist/index.js
 opencode mcp list   # expect: inspect connected
 ```
 

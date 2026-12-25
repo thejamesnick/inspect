@@ -71,7 +71,7 @@ Rules: order by severity then confidence then firstSeen; `evidence` always maske
 
 ## Copyable full report
 
-What the popup **Copy report** button puts on the clipboard (and what a manual fallback paste looks like):
+What the side panel **Copy all** button puts on the clipboard (and what a manual fallback paste looks like):
 
 ```md
 # Inspect report — checkout

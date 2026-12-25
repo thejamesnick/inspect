@@ -1,12 +1,15 @@
 // Allowlist of origins for active probes. Default is loopback only.
-// Users add dev/staging origins in ~/.inspect/allowlist.json; the agent can only read it.
-// See Docs/Security-Checks.md and Docs/Security-and-Privacy.md.
+// Users add dev/staging origins in ~/.inspect/allowlist.json (file edit or extension options
+// through the authenticated daemon bridge); the MCP agent can only read it.
+// See Docs/Security-Checks.md, Docs/Security-and-Privacy.md and Docs/Decisions.md (D-024).
 
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { inspectHome } from "./bridge.js";
 
 export const DEFAULT_ALLOWLIST = ["http://localhost:*", "http://127.0.0.1:*", "http://[::1]:*"] as const;
+export const MAX_ALLOWLIST_ENTRIES = 100;
+const MAX_ENTRY_LENGTH = 200;
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
@@ -78,6 +81,52 @@ export function loadAllowlist(): Allowlist {
   }
   const defaults = [...DEFAULT_ALLOWLIST];
   return { entries: [...defaults, ...userEntries], defaults, userEntries, file };
+}
+
+export type SaveAllowlistResult = { ok: true; allowlist: Allowlist } | { ok: false; error: string };
+
+/**
+ * Validate and replace the user entries in ~/.inspect/allowlist.json (D-024).
+ * Built-in defaults are never writable. Entries are validated with parseAllowlistEntry;
+ * error messages never echo submitted values.
+ */
+export function saveUserAllowlist(input: unknown): SaveAllowlistResult {
+  if (!Array.isArray(input)) return { ok: false, error: "entries must be an array of origin strings" };
+  if (input.length > MAX_ALLOWLIST_ENTRIES) return { ok: false, error: `too many allowlist entries (max ${MAX_ALLOWLIST_ENTRIES})` };
+  const entries: string[] = [];
+  for (const item of input) {
+    if (typeof item !== "string") return { ok: false, error: "entries must be an array of origin strings" };
+    const trimmed = item.trim();
+    if (!trimmed || trimmed.length > MAX_ENTRY_LENGTH) return { ok: false, error: "invalid allowlist entry" };
+    if (!parseAllowlistEntry(trimmed)) return { ok: false, error: "invalid allowlist entry (expected an origin like https://staging.example.com, wildcard port only for loopback)" };
+    // Built-in loopback defaults are fixed: never store duplicate user copies of them.
+    if ((DEFAULT_ALLOWLIST as readonly string[]).includes(trimmed)) continue;
+    if (!entries.includes(trimmed)) entries.push(trimmed);
+  }
+  const file = join(inspectHome(), "allowlist.json");
+  try {
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  } catch {
+    // directory may already exist
+  }
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    writeFileSync(tmp, `${JSON.stringify({ origins: entries }, null, 2)}\n`, { mode: 0o600 });
+    try {
+      chmodSync(tmp, 0o600);
+    } catch {
+      // best effort
+    }
+    renameSync(tmp, file);
+    try {
+      chmodSync(file, 0o600);
+    } catch {
+      // best effort
+    }
+  } catch {
+    return { ok: false, error: "could not write allowlist file" };
+  }
+  return { ok: true, allowlist: loadAllowlist() };
 }
 
 /** Normalise an origin argument ("http://localhost:5188/" → "http://localhost:5188"). Returns null if invalid. */

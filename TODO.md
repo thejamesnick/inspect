@@ -8,7 +8,7 @@ MCP loop first. Security exposure checks are a first-class pillar but active pro
 ## 0. Confirm decisions and scaffold
 - [x] Confirm the open questions in `Docs/Decisions.md` (browser to test on first, default allowlist, pairing UX). — Q1–Q6 locked; D-019, D-021 added 25 Dec 2026.
 - [x] `git init`, `.gitignore` (node_modules, dist, `.inspect`, captures, `.DS_Store`). — repo initialised; `.gitignore` present.
-- [ ] pnpm workspace: `packages/core`, `packages/mcp-server`, `packages/extension`, `fixtures/broken-app`. TypeScript strict, vitest, lint/format scripts at root. — core + mcp-server done (`pnpm build`/`test` pass); extension package and lint/format scripts still missing.
+- [ ] pnpm workspace: `packages/core`, `packages/mcp-server`, `packages/extension`, `fixtures/broken-app`. TypeScript strict, vitest, lint/format scripts at root. — core + mcp-server done (`pnpm build`/`test` pass); extension package and `pnpm lint` added (0 errors, 1 warning; enforces the 500-line limit, D-027); a format script is still missing.
 - [x] `fixtures/broken-app`: static localhost app with planted errors, failed requests, and deliberately fake exposure patterns plus insecure headers/CORS. Served by `node fixtures/broken-app/server.mjs` on 5188. — files under `fixtures/broken-app/`; fake values listed in `FAKE_VALUES.md`; responses checked with `curl` (see `fixtures/proofs/replay-agent-loop.md`).
 - [x] `fixtures/broken-app/events.jsonl`: replay capture of the same events for browser-free MCP tests. — plus `events-after-reload.jsonl` (nav 2 delta); 10 events / 4 breadcrumbs / 6 findings; replay CLI output verified in `packages/mcp-server/tests/stdio.test.ts` and `fixtures/proofs/replay-agent-loop.md`.
 
@@ -30,12 +30,13 @@ MCP loop first. Security exposure checks are a first-class pillar but active pro
 - [x] Wire into OpenCode (`opencode mcp add inspect ... --global`), confirm `opencode mcp list` shows connected, and run the agent-loop proof on replayed fixtures. Record transcript evidence. — `fixtures/proofs/replay-agent-loop.md` (baseline, get_error detail, findings masked, reload delta, live `wait_for_errors` wake across OpenCode tools). Probe-refusal part of the full MVP gate still pending phase 4; live Chrome run pending section 3.
 
 ## 3. Extension capture (Chromium MV3)
-- [ ] MV3 skeleton: manifest (http/https only), service worker, MAIN-world `document_start` script, isolated bridge script, popup, options.
-- [ ] Capture: `console.error/warn`, `window` error event, `unhandledrejection`, `fetch` + XHR failures and non-2xx responses (with redacted previews), navigation, breadcrumbs (clicks, submits, navigations, request starts), CSP violations.
-- [ ] Client-side ring buffer + reconnect/backoff; forward to bridge; badge counts (unique/total); popup toggle capture, Clear, Copy report.
-- [ ] Pairing: paste token from `~/.inspect/bridge.json` once; stored in `chrome.storage.local`; disconnect state shown clearly.
-- [ ] E2E on `fixtures/broken-app` in Chrome plus one other Chromium browser: real page → extension → bridge → MCP → agent sees and fixes planted bugs.
-- [ ] Verify extension never sends raw secret values over the bridge (capture payload inspected in a test).
+- [x] MV3 skeleton: manifest (http/https only), service worker, MAIN-world `document_start` script, isolated bridge script, React/TypeScript popup and options (D-022; local bundles, typed messaging, UI behavior tests). — loads unpacked in Chrome 159 and Edge 155; `fixtures/proofs/live-extension-loop.md`.
+- [x] Capture: `console.error/warn`, `window` error event, `unhandledrejection`, `fetch` + XHR failures and non-2xx responses (with redacted previews), navigation, breadcrumbs (clicks, submits, navigations, request starts), CSP violations. — each observed through MCP from a real page; `fixtures/proofs/live-extension-loop.md`.
+- [x] Client-side ring buffer + reconnect/backoff; forward to bridge; badge counts (unique/total); panel toggle capture, Clear, Copy. — live browser test plus `tests/bridge-queue.test.ts` (500-frame queue, 1/2/4/8/15 s retries, stop on rejected token) and memory limits in `tests/mirror.test.ts`.
+- [x] Pairing: paste token from `~/.inspect/bridge.json` once; stored in `chrome.storage.local`; disconnect state shown clearly. — wrong token, correct token, daemon outage and worker restart covered; `fixtures/proofs/live-extension-loop.md`.
+- [x] E2E on `fixtures/broken-app` in Chrome plus one other Chromium browser: real page → extension → bridge → MCP → agent sees and fixes planted bugs. — scripted path in Chrome and Edge; Claude Code found and fixed the planted crash from live capture in Chrome for Testing (`tests/agent-loop.mjs`, `fixtures/proofs/live-extension-loop.md`). Not every planted bug was given to the agent, and Codex/OpenCode have not run the live loop.
+- [x] UI refinement: popup with optional per-tab sidebar, Tailwind, bundled fonts, light and dark (D-028, D-029). — `fixtures/proofs/ui-refresh.md`; use by hand in a normal browser window still to do.
+- [x] Verify extension never sends raw secret values over the bridge (capture payload inspected in a test). — every extension→daemon frame scanned for all fixture values plus 11 canaries; found and fixed form/fragment/malformed-JSON/free-text URL leaks; `fixtures/proofs/live-extension-loop.md`. Known limits in `Docs/Security-and-Privacy.md`.
 
 ## 4. Exposure checks wired end to end
 - [ ] Extension runs `@inspect/core` observed rules on captured scripts/HTML/headers/URLs/responses and forwards findings (masked) or forwards the observations needed.
@@ -48,7 +49,12 @@ MCP loop first. Security exposure checks are a first-class pillar but active pro
 - [ ] Source-map resolution for error frames (fetch map in page context, parse, cache, map `file:line:col`; fall back to generated location if blocked).
 - [ ] Noise-filter tuning against real sites; document defaults and how to disable.
 - [ ] Copy report final pass: stable ordering, length cap, both sections, timestamp and session URL header.
-- [ ] Manual QA checklist in `Docs/Testing-and-Release.md`; record evidence; write short usage README section (install unpacked, pair, add MCP).
+- [ ] Manual QA checklist in `Docs/Testing-and-Release.md`; record evidence. — README setup and usage guide written (D-030); manual QA still to do.
 - [ ] Review threat model against implementation; update `Docs/Decisions.md`.
 
-**Current status (25 Dec 2026):** core engine + MCP server + shared daemon/proxy + replay fixtures + OpenCode wiring are implemented and tested (35 core tests, 24 mcp-server tests, replay proof recorded). Next: Chromium MV3 extension (section 3), then observed rules completion + probes (section 4).
+## 6. Break mode (follow-on; do not block first live loop)
+- [ ] Implement bounded controlled failure tests in a disposable localhost fixture, with explicit scope, preview, stop/reset and safety checks. See Docs/Break-Mode.md.
+- [ ] Record simulated scenario IDs and sanitized results; separate Break UI and read-only agent reports.
+- [ ] Prove refusal outside authorized test targets, no real data mutation, cleanup, reproducibility and before/after regression verification.
+
+**Current status (25 Dec 2026):** sections 1–3 verified except the open items above; the UI redesign is done (47 core, 32 server, 30 extension tests; 17-step browser test in Chrome, Chrome for Testing and Edge; live agent loop). Next: use it by hand in a normal browser window, then remaining observed rules and probes (section 4).

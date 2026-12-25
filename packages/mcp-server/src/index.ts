@@ -4,12 +4,14 @@
 //   inspect-mcp daemon          run the shared daemon (loopback bridge + store + MCP servers)
 //   inspect-mcp daemon status   print daemon status as JSON (never the token)
 //   inspect-mcp daemon stop     stop the daemon recorded in bridge.json
+//   inspect-mcp token           copy the pairing token to the clipboard (never prints it)
 //   inspect-mcp replay <file>   inject a recorded capture through the bridge
 // See Docs/Architecture-and-Data.md, Docs/MCP-Contract.md and Docs/Decisions.md (D-021).
 
 import { runDaemon, runDaemonStatusCli, runDaemonStopCli } from "./daemon.js";
 import { runStdioProxy } from "./proxy.js";
 import { runReplayCli } from "./replay.js";
+import { runTokenCli } from "./token.js";
 import { SERVER_VERSION } from "./tools.js";
 
 function fail(prefix: string, err: unknown): never {
@@ -24,6 +26,11 @@ if (first === "replay") {
   runReplayCli(argv.slice(1)).then(
     (code) => process.exit(code),
     (err) => fail("inspect replay failed", err),
+  );
+} else if (first === "token") {
+  runTokenCli().then(
+    (code) => process.exit(code),
+    (err) => fail("inspect token failed", err),
   );
 } else if (first === "daemon") {
   const sub = argv[1];

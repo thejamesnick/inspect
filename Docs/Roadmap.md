@@ -22,7 +22,7 @@ Node stdio MCP server holding the store, listening on a loopback WebSocket bridg
 
 ## Phase 3 — Extension capture
 
-Chromium MV3 extension: capture errors, rejections, console, network, CSP, breadcrumbs; pair with bridge; badge counts; popup with toggle, Clear, Copy; options with token + site enablement + allowlist view.
+Chromium MV3 extension: capture errors, rejections, console, network, CSP, breadcrumbs; pair with bridge; badge counts; side panel with toggle, Clear, Copy; options with token + site enablement + allowlist view.
 
 **Exit proof:** real fixture page in Chrome → extension → bridge → MCP → same agent result as replay. Traffic inspected in a test contains no unmasked secret values.
 
@@ -37,6 +37,12 @@ Allowlisted, safe-method probes: security headers, CORS canary, credential-strip
 Source-map resolution for stack frames; noise tuning on a real dev app; manual QA checklist; usage docs; threat-model review; decide on optional persistence and Firefox.
 
 **Exit proof:** minified fixture error resolves to original source location; QA checklist signed with evidence; docs match behaviour.
+
+## Phase 6 — Break mode (follow-on after v0)
+
+Controlled simulated failures using disposable authorized development fixtures, with explicit scope, preview, stop/reset, sanitized results, and regression verification. See [Break-Mode.md](Break-Mode.md).
+
+**Exit proof:** reproducible synthetic failure, successful fix and baseline test; target refusal, cleanup and redaction evidence. No production mutation or arbitrary attack runner.
 
 ## Later (not committed)
 

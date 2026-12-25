@@ -1,96 +1,29 @@
 import { readFileSync, statSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { Bridge, loadOrCreateBridgeConfig } from "../src/bridge.js";
-import { isOriginAllowed, loadAllowlist, normalizeOrigin, parseAllowlistEntry } from "../src/allowlist.js";
-import { parseReplay, replayOverBridge } from "../src/replay.js";
-import { Store } from "../src/store.js";
-import { createInspectServer, NO_SESSIONS_MESSAGE, SERVER_VERSION } from "../src/tools.js";
+import { replayOverBridge } from "../src/replay.js";
+import { NO_SESSIONS_MESSAGE, SERVER_VERSION } from "../src/tools.js";
 import { TestBridgeClient } from "./bridge-client.js";
-import { freePort, sleep, tempInspectHome } from "./helpers.js";
-
-const here = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(here, "../../..");
-const fixturesDir = resolve(repoRoot, "fixtures/broken-app");
-
-// Raw fake fixture values that must NEVER appear in any tool output.
-const FORBIDDEN = [
-  "sk_live_TESTONLYfixtureKey0001",
-  "TESTONLYfixtureKey",
-  "pk_live_TESTONLYpublishable000",
-  "f3a9c2e1b7d84f60a1c2e3d4b5a69788",
-  "password_hash\":\"$2b$12$fixture",
-  "$2b$12$fixturefixture",
-  "inspect-fixture-not-a-real-key-0000",
-  "fixture-token-not-real",
-];
-
-function assertNoRawSecrets(payload: unknown, label: string): void {
-  const blob = typeof payload === "string" ? payload : JSON.stringify(payload);
-  for (const raw of FORBIDDEN) {
-    if (blob.includes(raw)) throw new Error(`raw fixture secret leaked in ${label}: ${raw.slice(0, 6)}…`);
-  }
-}
-
-function replayFixture(name: string) {
-  const file = resolve(fixturesDir, name);
-  return parseReplay(readFileSync(file, "utf8"), { baseDir: dirname(file) });
-}
+import { dataOf, expectNoRawSecrets, replayFixture, startContract, textOf, type Contract } from "./contract-harness.js";
+import { sleep } from "./helpers.js";
 
 describe("Inspect MCP contract (in-memory transport + real loopback bridge)", () => {
   let home: string;
   let port: number;
-  let token = "";
-  let store: Store;
-  let bridge: Bridge;
-  let client: Client;
-  let fixedNow = "2026-12-25T10:10:00.000Z";
-  const outputs: Array<{ label: string; result: unknown }> = [];
+  let token: string;
+  let store: Contract["store"];
+  let bridge: Contract["bridge"];
+  let client: Contract["client"];
+  let outputs: Contract["outputs"];
+  let call: Contract["call"];
+  let stop: Contract["stop"];
   const fixture = replayFixture("events.jsonl");
 
-  async function call(name: string, args: Record<string, unknown> = {}) {
-    const res = (await client.callTool({ name, arguments: args })) as {
-      content: Array<{ type: string; text?: string }>;
-      structuredContent?: Record<string, unknown>;
-      isError?: boolean;
-    };
-    outputs.push({ label: `${name} ${JSON.stringify(args)}`, result: res });
-    return res;
-  }
-  const dataOf = (res: Awaited<ReturnType<typeof call>>) => res.structuredContent as Record<string, any>;
-  const textOf = (res: Awaited<ReturnType<typeof call>>) => res.content.map((c) => c.text ?? "").join("\n");
-
   beforeAll(async () => {
-    home = tempInspectHome();
-    process.env.INSPECT_HOME = home;
-    process.env.INSPECT_RESET_TOKEN = "1";
-    port = await freePort();
-    const cfg = loadOrCreateBridgeConfig(port);
-    token = cfg.token;
-    delete process.env.INSPECT_RESET_TOKEN;
-    store = new Store(() => fixedNow);
-    bridge = new Bridge(store, port, token);
-    const state = await bridge.start();
-    expect(state).toBe("listening");
-    const server = createInspectServer({ store, bridge, now: () => fixedNow });
-    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-    await server.connect(serverTransport);
-    client = new Client({ name: "inspect-contract-test", version: "0.0.0" });
-    await client.connect(clientTransport);
+    ({ home, port, token, store, bridge, client, outputs, call, stop } = await startContract("2026-12-25T10:10:00.000Z"));
   });
 
-  afterAll(async () => {
-    try {
-      await client?.close();
-    } catch {
-      // ignore
-    }
-    await bridge?.stop();
-    delete process.env.INSPECT_HOME;
-  });
+  afterAll(() => stop?.());
 
   it("writes bridge.json with mode 0600 and a strong token", () => {
     const file = resolve(home, "bridge.json");
@@ -401,144 +334,6 @@ describe("Inspect MCP contract (in-memory transport + real loopback bridge)", ()
     expect(dataOf(badWin).error.code).toBe("INVALID_ARGUMENT");
   });
 
-  it("wait_for_errors validates timeout, times out cleanly, and wakes on new errors over the bridge", async () => {
-    const tooBig = await call("wait_for_errors", { timeoutMs: 60001 });
-    expect(tooBig.isError).toBe(true);
-    expect(dataOf(tooBig).error.code).toBe("TIMEOUT_INVALID");
-    const negative = await call("wait_for_errors", { timeoutMs: -5 });
-    expect(dataOf(negative).error.code).toBe("TIMEOUT_INVALID");
-
-    const zero = await call("wait_for_errors", { timeoutMs: 0 });
-    expect(zero.isError).toBeFalsy();
-    expect(dataOf(zero)).toMatchObject({ changed: false, reason: "timeout", latestSeq: 10 });
-    expect((dataOf(zero).report.groups as any[]).length).toBe(5);
-    expect(textOf(zero)).toContain("Wait: timeout after 0 ms");
-    expect(textOf(zero)).toContain("## Errors — http://127.0.0.1:5188/");
-
-    const t0 = Date.now();
-    const timed = await call("wait_for_errors", { timeoutMs: 120 });
-    expect(Date.now() - t0).toBeGreaterThanOrEqual(100);
-    expect(dataOf(timed)).toMatchObject({ changed: false, reason: "timeout", latestSeq: 10 });
-
-    // Now a real bridge client injects a new non-noise error and the waiter wakes.
-    const pending = client.callTool({ name: "wait_for_errors", arguments: { timeoutMs: 5000, until: "new-error", afterSeq: 10 } });
-    await sleep(80);
-    const ext = await TestBridgeClient.paired(port, token);
-    ext.send({
-      type: "events",
-      sessionId: "fixture:1",
-      events: {
-        errors: [
-          {
-            ts: "2026-12-25T10:00:10.000Z",
-            navId: 1,
-            category: "exception",
-            level: "error",
-            message: "RangeError: Maximum call stack size exceeded",
-            frames: [{ fn: "recurse", file: "http://127.0.0.1:5188/app.js", line: 9, column: 3 }],
-          },
-        ],
-      },
-    });
-    const ack = await ext.next((m) => m.type === "ack");
-    expect(ack.seq).toBe(11);
-    const woke = (await pending) as { structuredContent?: Record<string, any>; content: Array<{ text?: string }> };
-    outputs.push({ label: "wait_for_errors (woke)", result: woke });
-    const wd = woke.structuredContent!;
-    expect(wd.changed).toBe(true);
-    expect(wd.reason).toBe("new-error");
-    expect(wd.latestSeq).toBe(11);
-    expect((wd.report.groups as any[]).some((g) => g.title.includes("Maximum call stack"))).toBe(true);
-    expect(woke.content[0]?.text).toContain("Wait: new-error");
-
-    // group-count-change: an extra event for an existing group does NOT wake; a brand-new group does.
-    const pending2 = client.callTool({ name: "wait_for_errors", arguments: { timeoutMs: 600, until: "group-count-change", afterSeq: 11 } });
-    await sleep(60);
-    ext.send({
-      type: "events",
-      sessionId: "fixture:1",
-      events: { errors: [{ ts: "2026-12-25T10:00:11.000Z", navId: 1, category: "exception", level: "error", message: "Uncaught TypeError: Cannot read properties of undefined (reading 'total')", frames: [{ file: "http://127.0.0.1:5188/cart.js", line: 17, column: 26 }] }] },
-    });
-    await ext.next((m) => m.type === "ack");
-    const g2 = (await pending2) as { structuredContent?: Record<string, any> };
-    outputs.push({ label: "wait_for_errors (group-count-change timeout)", result: g2 });
-    expect(g2.structuredContent).toMatchObject({ changed: false, reason: "timeout" });
-
-    const pending3 = client.callTool({ name: "wait_for_errors", arguments: { timeoutMs: 4000, until: "group-count-change", afterSeq: 12 } });
-    await sleep(60);
-    ext.send({
-      type: "events",
-      sessionId: "fixture:1",
-      events: { errors: [{ ts: "2026-12-25T10:00:12.000Z", navId: 1, category: "console", level: "error", message: "Assertion failed: cart state missing" }] },
-    });
-    await ext.next((m) => m.type === "ack");
-    const g3 = (await pending3) as { structuredContent?: Record<string, any> };
-    outputs.push({ label: "wait_for_errors (group-count-change)", result: g3 });
-    expect(g3.structuredContent).toMatchObject({ changed: true, reason: "group-count-change", latestSeq: 13 });
-
-    // noise-only events do not trigger new-error
-    const pendingNoise = client.callTool({ name: "wait_for_errors", arguments: { timeoutMs: 400, until: "new-error", afterSeq: 13 } });
-    await sleep(60);
-    ext.send({
-      type: "events",
-      sessionId: "fixture:1",
-      events: { errors: [{ ts: "2026-12-25T10:00:13.000Z", navId: 1, category: "network", level: "error", message: "GET /favicon.ico → 404", request: { method: "GET", url: "http://127.0.0.1:5188/favicon.ico", status: 404, resourceType: "image", sameOrigin: true } }] },
-    });
-    await ext.next((m) => m.type === "ack");
-    const noiseWait = (await pendingNoise) as { structuredContent?: Record<string, any> };
-    outputs.push({ label: "wait_for_errors (noise ignored)", result: noiseWait });
-    expect(noiseWait.structuredContent).toMatchObject({ changed: false, reason: "timeout" });
-    await ext.close();
-  });
-
-  it("wait_for_errors resolves with reason cleared when clear_errors is called", async () => {
-    const pending = client.callTool({ name: "wait_for_errors", arguments: { timeoutMs: 5000, until: "change", afterSeq: 14 } });
-    await sleep(80);
-    const cleared = await call("clear_errors", { scope: "all" });
-    expect(cleared.isError).toBeFalsy();
-    const cd = dataOf(cleared);
-    expect(cd.cleared.errors).toBeGreaterThan(0);
-    expect(cd.cleared.findings).toBe(6);
-    expect(textOf(cleared)).toContain("not fix verification");
-    const woke = (await pending) as { structuredContent?: Record<string, any> };
-    outputs.push({ label: "wait_for_errors (cleared)", result: woke });
-    expect(woke.structuredContent).toMatchObject({ changed: true, reason: "cleared" });
-    expect(woke.structuredContent!.report.groups).toEqual([]);
-    const after = await call("get_errors");
-    expect(after.isError).toBeFalsy();
-    expect(textOf(after)).toBe("## Errors — http://127.0.0.1:5188/\nNo errors captured for http://127.0.0.1:5188/.");
-    expect(dataOf(after).groups).toEqual([]);
-    expect(dataOf(after).delta).toBeUndefined();
-    const sec = dataOf(await call("get_security_findings"));
-    expect(sec.findings).toEqual([]);
-    // session itself is kept
-    expect((dataOf(await call("list_sessions")).sessions as any[])[0].id).toBe("fixture:1");
-  });
-
-  it("shows an evidence-based delta after reload: groups not re-observed become resolved", async () => {
-    expect((await replayOverBridge(replayFixture("events.jsonl"), { port, token })).events).toBe(10);
-    // before the reload there is only one nav → no delta
-    const before = dataOf(await call("get_errors"));
-    expect(before.delta).toBeUndefined();
-
-    expect((await replayOverBridge(replayFixture("events-after-reload.jsonl"), { port, token })).events).toBe(5);
-    const res = await call("get_errors");
-    const d = dataOf(res);
-    expect(d.delta).toBeDefined();
-    expect(d.delta.sinceNav).toBe(2);
-    expect(d.delta.resolved).toHaveLength(1);
-    expect(d.delta.resolved[0].title).toContain("reading 'total'");
-    expect(d.delta.resolved[0].severity).toBe("high");
-    expect(d.delta.remaining).toBe(4);
-    expect(d.delta.newGroupIds).toEqual([]);
-    // the TypeError group is not in the current group list
-    expect((d.groups as any[]).some((g) => g.title.includes("reading 'total'"))).toBe(false);
-    expect((d.groups as any[]).some((g) => g.request?.status === 500)).toBe(true);
-    expect(textOf(res)).toContain("delta since reload (nav 2): 1 resolved");
-    expect(textOf(res)).toContain("4 remaining");
-    expect(textOf(res)).toContain("resolved: Uncaught TypeError: Cannot read properties of undefined (reading 'total')");
-  });
-
   it("rejects unknown extra arguments via SDK validation", async () => {
     let rejected = false;
     let sawToolError = false;
@@ -556,39 +351,6 @@ describe("Inspect MCP contract (in-memory transport + real loopback bridge)", ()
 
   it("redaction invariant: no raw fixture secret appears in any tool output", () => {
     expect(outputs.length).toBeGreaterThan(15);
-    for (const { label, result } of outputs) {
-      assertNoRawSecrets(result, label);
-    }
-    // Also check the raw serialized structured content of every collected result.
-    const all = JSON.stringify(outputs);
-    for (const raw of FORBIDDEN) expect(all).not.toContain(raw);
-  });
-});
-
-describe("allowlist", () => {
-  it("defaults to loopback wildcard ports only and matches scheme/host/port", () => {
-    process.env.INSPECT_HOME = tempInspectHome();
-    const list = loadAllowlist();
-    expect(list.entries).toEqual(["http://localhost:*", "http://127.0.0.1:*", "http://[::1]:*"]);
-    expect(isOriginAllowed("http://localhost:5188", list)).toBe(true);
-    expect(isOriginAllowed("http://localhost:80", list)).toBe(true);
-    expect(isOriginAllowed("http://127.0.0.1:3000", list)).toBe(true);
-    expect(isOriginAllowed("http://[::1]:5188", list)).toBe(true);
-    expect(isOriginAllowed("https://localhost:5188", list)).toBe(false);
-    expect(isOriginAllowed("http://localhost.evil.test:5188", list)).toBe(false);
-    expect(isOriginAllowed("http://192.168.1.5:5188", list)).toBe(false);
-    expect(isOriginAllowed("https://example.com", list)).toBe(false);
-    expect(normalizeOrigin("http://localhost:5188/")).toBe("http://localhost:5188");
-    expect(normalizeOrigin("javascript:alert(1)")).toBeNull();
-    expect(normalizeOrigin("http://user:pw@localhost:5188")).toBeNull();
-  });
-  it("rejects wildcard ports on non-loopback entries and accepts exact user entries", () => {
-    expect(parseAllowlistEntry("https://staging.example.test:*")).toBeNull();
-    expect(parseAllowlistEntry("https://staging.example.test")).toEqual({ scheme: "https", hostname: "staging.example.test", port: "443" });
-    expect(parseAllowlistEntry("http://localhost:3000/path")).toBeNull();
-    expect(parseAllowlistEntry("ftp://localhost:21")).toBeNull();
-    expect(isOriginAllowed("https://staging.example.test", ["https://staging.example.test"])).toBe(true);
-    expect(isOriginAllowed("https://staging.example.test:444", ["https://staging.example.test"])).toBe(false);
-    expect(isOriginAllowed("http://staging.example.test", ["https://staging.example.test"])).toBe(false);
+    expectNoRawSecrets(outputs);
   });
 });

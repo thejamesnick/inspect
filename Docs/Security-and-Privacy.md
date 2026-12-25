@@ -4,7 +4,7 @@ Inspect reads pages that may contain real secrets. It must be safer than the thi
 
 ## Trust boundary
 
-Everything runs under Nick's macOS user account on one machine: browser extension, OpenCode-launched MCP server, `~/.inspect/`. Nothing leaves the machine except the probe requests to allowlisted origins on the user's behalf.
+Everything runs under the user's own account on one machine: browser extension, OpenCode-launched MCP server, `~/.inspect/`. Inspect itself has no telemetry or cloud backend; its local bridge stays on loopback. Explicitly authorized read-only probes may contact allowlisted origins on the user's behalf. A hosted coding agent receiving tool context may transmit it to its provider; do not expose sensitive captures to such an agent.
 
 In scope threats:
 - A web page trying to talk to the bridge or reading captured data.
@@ -55,8 +55,10 @@ Automated invariant test: run every fixture (which contains distinctive fake sec
 - `host_permissions` http/https only because hooks need `document_start` on the sites where capture is enabled (site enablement decided by Q2; default per-site opt-in).
 - MAIN-world hooks wrap only: `console.error/warn`, `window` error events, `unhandledrejection`, `fetch`, XHR `open/send`, `history.pushState/replaceState`, click/submit listeners (passive, capture phase), `securitypolicyviolation`, storage `setItem`. No form input values, no password fields (input types `password` excluded from labels; labels for click are target's inner text ≤ 80 chars for buttons/links only, redacted by core patterns).
 - Service worker re-fetches same-origin scripts/maps only when enabled for the site and only for scanning; does not send them anywhere except rule evaluation in the extension; only findings leave.
-- No remote code, no CDN, no eval in extension; popup plain bundled JS.
-- `chrome.storage.local` stores: settings, token, enabled sites. No captured error data.
+- No remote code, no CDN, no eval in extension; side panel and settings are plain bundled JS, one compiled stylesheet and two bundled fonts (D-028). The `sidePanel` permission only lets the extension show its own page beside a tab.
+- `chrome.storage.local` stores: settings, bridge token, enabled sites, a random install id and the per-install finding hash salt. No captured error/finding data (the mirror is in service-worker memory only). `chrome.storage.session` (memory-only) holds just a random page-load id and navigation number per tab session (D-026).
+- Capture injection is opt-in per origin: dynamically registered content scripts match only origins the user enabled in the side panel or settings page; `host_permissions` lists http/https so those registrations are possible, not because hooks run everywhere.
+- Allowlist edits are a user-only action from options over the authenticated bridge; the daemon validates entries and writes only user entries (D-024). Web pages cannot call extension messaging APIs.
 - Disable capture for a site → hooks not injected next load; existing memory data cleared on Clear or server exit.
 
 ## Probe safety (agent misuse mitigation)
@@ -85,6 +87,9 @@ Captured page text (error messages, response previews, HTML snippets) is untrust
 ## Limitations to state honestly in README
 
 - Secret patterns are best-effort; absence of findings is not proof of no exposure. Some leaks (e.g., secrets behind native `<script src>` cross-origin without CORS) are not visible in v0.
+- Redaction is by key name and known secret shape: sensitive names in query strings, URL fragments, JSON, form-encoded and `KEY=VALUE` bodies are masked, but a secret in free text without such a name or shape (e.g. `console.error("my password is …")`) or percent-encoded inside another parameter is not recognised.
 - Source maps not resolved in v0; locations are generated locations.
 - One MCP server instance per machine binding the bridge port (documented limitation).
 - Works only in Chromium browsers.
+
+**Break mode boundary:** follow-on only, dedicated synthetic test environment, explicit scenario and scope, no production mutation, no arbitrary request/exploit runner, bounded tests and cleanup. See Break-Mode.md. Page-originated content and model-visible evidence are untrusted; verify explicit session selection/isolation before multi-project use.

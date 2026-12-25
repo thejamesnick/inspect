@@ -6,7 +6,7 @@ Debugging a web app in the browser produces raw console output: repeated errors,
 
 ## User
 
-Nick, on his own machine, debugging apps he owns in a Chromium browser (Chrome/Edge/Brave/Arc), with OpenCode as the coding agent. Not a multi-user product.
+A developer on their own machine, debugging apps they own in a Chromium browser (Chrome/Edge/Brave/Arc), with any MCP coding agent (Claude Code, Codex, OpenCode). Not a multi-user product.
 
 ## Goals
 
@@ -62,6 +62,10 @@ Nick, on his own machine, debugging apps he owns in a Chromium browser (Chrome/E
 In: fixture app; core engine (redaction, errors E1–E10, exposure S1–S4, S6–S7); MCP server + bridge + all read tools + `run_probes` for the allowlist-gated pack; extension capture for the fixture; copy report; agent-loop proof.
 
 After MVP: source maps (E11), noise tuning on real sites, probe refinements, optional persistence, Firefox evaluation.
+
+## Follow-on feature: controlled Break mode
+
+Developers may select bounded failure scenarios for their own isolated development/test fixture, with explicit scope, preview, stop/reset, sanitized reports and repeatable regression checks. This is after v0; no production mutation, unauthorized probing or unrestricted attack tooling. See Break-Mode.md.
 
 ## Success criteria
 

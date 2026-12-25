@@ -1,97 +1,204 @@
 # Inspect 🔎
 
-**See what your app is really doing — and tell your agent.**
+**Let your coding agent see what broke in your browser.**
 
-Inspect is a personal developer tool made of two parts that work as one:
+Something fails in your web app. Instead of copying red text out of DevTools, you tell your agent "check Inspect". It gets the real errors, ranked, with the clicks and failed requests that led to them, and goes straight to the file.
 
-1. A **Chromium browser extension** that captures what the DevTools console and network tabs would show you — uncaught errors, failed requests, warnings, page actions — and also what is **leaking to the client**: secrets in bundles, unsafe headers, overly open CORS, endpoints that answer without auth.
-2. A **local MCP server** that arranges all of that into a prioritised, deduplicated, redacted report so a coding agent (OpenCode) can read the real errors over MCP and know what to fix first. A copyable markdown report is always available as a fallback.
+Inspect also points out what your site is exposing, such as secret keys in your JavaScript, risky CORS and unsafe cookies.
 
-**Status:** Phase 0/1 in progress — 25 December 2026. Docs locked; workspace and fixture app being built. Decisions are locked in `Docs/Decisions.md` (all defaults accepted).
+Everything stays on your computer. No account, no cloud, no telemetry.
 
-## Why build it
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="fixtures/proofs/ui-refresh/after/9-popup-errors-dark.png">
+    <img src="fixtures/proofs/ui-refresh/after/9-popup-errors-light.png" width="380" alt="The Inspect popup showing five errors. The top one is open and shows the click, the failed request and the crash that followed.">
+  </picture>
+</p>
 
-- When something breaks in the browser, the truth is in the DevTools console — a wall of repeated errors, stacks, warnings, failed requests and third-party noise. Figuring out *which* one actually matters is manual work.
-- An agent can't see your logged-in browser session, and pasting raw console output makes it guess. A clean report of what actually failed, where, how often and what happened just before gives it the evidence to go straight to the right file.
-- The same browser view tells us whether the client is being exposed: API keys baked into bundles, permissive CORS, cookie/header misconfigurations, endpoints that return data without credentials.
-- Existing browser tools the agent has can only see a browser *it* controls. Inspect captures from the browser *you* are actually in.
+> **Early version (0.1.0).** It works in Chrome and Edge, and you install it from source. See [what works today](#what-works-today).
 
-## The loop we want
-
-**Fixing a bug**
-
-1. Something breaks in your browser. You tell the agent: "check Inspect."
-2. The agent calls `get_errors` → gets the arranged report: `[1] HIGH TypeError: Cannot read properties of undefined (reading 'total') — src/components/CartSummary.tsx:42 — 47×` and `[2] HIGH POST /api/cart/apply-coupon 500`.
-3. The agent opens the file, reads the failing request and breadcrumbs, fixes the cause.
-4. You reload. The agent calls `wait_for_errors` / `get_errors` again and sees only what is still broken.
-
-**Reviewing exposure**
-
-1. You tell the agent: "check Inspect for leaks before I ship."
-2. The agent calls `get_security_findings` → gets masked findings: `CRITICAL secret.stripe-live-key in public/app.js:1 (sk_live_••••••••4f2a)`, `MEDIUM cors.wildcard-credentials on /api/cart`.
-3. On explicitly allowlisted dev origins the agent may call `run_probes` for active checks (missing headers, unauthenticated GET replay, common exposure paths). It never runs against anything not allowlisted.
-
-## Two pillars, one pipeline
+## How it works
 
 ```
-capture → normalise → redact → arrange (group, rank, correlate, rules) → expose (MCP + copyable report)
+your browser  →  Inspect extension  →  Inspect on your computer  →  your coding agent
+                 captures and masks     sorts, groups and ranks      reads it and fixes the code
 ```
 
-| Pillar | Question it answers | Default |
-| --- | --- | --- |
-| **Errors** | What is breaking right now, where, how often, and what did the user do just before? | Captured locally, no active requests |
-| **Exposure** | Are we shipping secrets to the client, or exposing endpoints, headers, cookies and data insecurely? | Passive rules on observed data; active probes only on allowlisted origins, safe methods, rate-limited |
+There are two parts: a **browser extension** that watches the sites you choose, and a small **local program** your agent talks to over [MCP](https://modelcontextprotocol.io). Your agent starts the local program for you.
 
-Both pillars share the same event store, the same redaction layer and the same report formatter.
+## Set it up
 
-## MVP (v0) — what "done" means
+You need [Node.js 24](https://nodejs.org), [pnpm](https://pnpm.io/installation), and Chrome or Edge (version 116 or newer).
 
-1. A fixture page on localhost that deliberately produces known errors, failed requests and fake (non-real, expired-format) test secrets/insecure config.
-2. `@inspect/core`: redaction, error grouping/ranking, report formatter, observed security rules — all pure, golden-tested.
-3. MCP server over stdio with its loopback bridge and in-memory store, proven with a real agent loop against replayed fixture events **before** the extension exists.
-4. Chromium MV3 extension that captures real errors from the fixture page, pushes them to the bridge, and shows count / copy / clear.
-5. Agent, through MCP only, correctly identifies each planted error and each planted exposure on the fixture, without ever receiving an unmasked secret value.
-6. Copyable markdown report contains both sections and matches the MCP data.
+### 1. Get the code and build it
 
-Active probes are part of the product definition but land right after the MCP loop works (see [Roadmap](Docs/Roadmap.md)).
+```sh
+git clone https://github.com/thejamesnick/inspect.git
+cd inspect
+pnpm install
+pnpm build
+```
 
-## Non-goals (v0)
+### 2. Connect your coding agent
 
-- Not a pentest suite, fuzzer, brute-forcer or exploit tool. No payloads that modify data, no credential attacks, no scanning origins that are not allowlisted.
-- Not a cloud service, account system, dashboard or telemetry pipeline. Everything stays on this machine.
-- Not an AI fixer. Inspect supplies evidence and heuristics; the agent diagnoses and edits code.
-- Not a full session recorder: no screenshots, no DOM snapshots, no keystroke capture, no response bodies beyond small redacted previews.
-- Not tied to one framework; it hooks web platform primitives.
+Run the line for your agent from inside the `inspect` folder:
 
-## Engineering principles
+```sh
+# Claude Code
+claude mcp add inspect --scope user -- node "$PWD/packages/mcp-server/dist/index.js"
 
-1. **Local only.** No accounts, no network egress, no telemetry. Extension ↔ server over loopback only. Data lives in memory on this machine.
-2. **Evidence, not verdicts.** Grouping and ranking are deterministic. Hints, remediation text and confidence are labelled as heuristics. Security findings state how they were observed (`observed` vs `probed`).
-3. **Never expose raw secrets.** Values are masked (`sk_live_••••4f2a`) and fingerprinted with a hash. The raw value is never stored in a report, never sent over MCP, never logged.
-4. **Passive by default; active only by explicit allowlist.** Probes use GET/HEAD only on allowlisted origins, never follow redirects cross-origin, never replay non-idempotent requests, and are rate-limited.
-5. **MCP first, copy always works.** The arrangement engine is transport-agnostic. MCP is the primary interface; the clipboard report is the fallback and the debugging window.
-6. **Read-only towards the inspected app.** Inspect never changes app state.
-7. **Smallest working loop first.** Prove capture → MCP → agent fix on fixtures before polishing UI.
+# Codex
+codex mcp add inspect -- node "$PWD/packages/mcp-server/dist/index.js"
 
-## Start here
+# OpenCode
+opencode mcp add inspect --global -- node "$PWD/packages/mcp-server/dist/index.js"
+```
 
-| File | Purpose |
+Using another agent that supports MCP? Add a local (stdio) server that runs `node /full/path/to/inspect/packages/mcp-server/dist/index.js`.
+
+Then start a new agent session so it picks Inspect up.
+
+### 3. Add the extension to your browser
+
+1. Open `chrome://extensions` (or `edge://extensions`).
+2. Turn on **Developer mode**.
+3. Click **Load unpacked** and choose the `packages/extension/dist` folder.
+4. Pin Inspect so its icon stays in the toolbar.
+
+### 4. Pair them with your token
+
+The token is a private code that lets your extension, and nothing else in your browser, talk to Inspect. It is created for you. To copy it:
+
+```sh
+pnpm pair
+```
+
+Click the Inspect icon, paste the token and press **Connect**. You should see **Inspect is running**. You only do this once.
+
+## Use it on your project
+
+There is nothing to add to your project's code.
+
+1. Run your site as usual and open it in the browser.
+2. Click the Inspect icon and turn on **Capture** for that site.
+3. Use the site until something breaks. The icon shows how many errors there are.
+4. Ask your agent, in that project:
+
+   > Check Inspect and fix the top error.
+
+5. Reload the page, repeat what broke it, and ask:
+
+   > Check Inspect again. Is it fixed?
+
+Before you ship, try: *"Check Inspect for anything we're exposing."*
+
+**No agent open?** Press **Copy this error** or **Copy all** and paste the report anywhere.
+
+**Want it beside the page?** Press the sidebar button at the top right of the popup. It stays on that tab only.
+
+### Try it on the demo first
+
+The repo has a small shop that is broken on purpose, using fake keys:
+
+```sh
+pnpm fixture
+```
+
+Open <http://127.0.0.1:5188>, turn on Capture, reload, and click **Apply coupon**.
+
+## What it catches
+
+**Errors**
+- Uncaught errors and unhandled promise rejections
+- `console.error` and `console.warn`
+- Failed requests, with a masked preview of the response
+- Content Security Policy violations
+- What you did just before: clicks, form submits, page changes and requests
+
+Repeats are grouped and counted, and the most serious come first.
+
+**Exposure**
+- Secret keys in your site's scripts and responses (Stripe, AWS, GitHub, Slack, OpenAI-style, private keys, connection strings and more)
+- Dangerous CORS settings
+- Missing security headers
+- Session cookies without protection
+- Insecure or mixed HTTP content
+
+These checks only look at what your browser already loaded. An empty list means Inspect saw nothing, not that your site is secure.
+
+## Privacy and safety
+
+- **Local only.** The extension talks only to `127.0.0.1`. Your agent may send what it reads to its own AI provider, as it does with your code.
+- **Off until you turn it on.** The extension asks for access to all sites so that it can start with a page, but it captures only sites where you switch Capture on.
+- **Secrets are masked in the browser.** Detected keys, sensitive headers and sensitive fields are hidden before anything reaches the local program or your agent. Masking works by patterns, so an unusual secret or personal text could get through. Prefer test data.
+- **It doesn't change your app.** It never clicks or submits anything. It may re-read your site's own scripts once per page load to look for keys, and you can turn that off in Settings.
+- **Nothing you capture is saved to disk.** Stopping Inspect or closing the browser clears it.
+
+More detail: [Security and privacy](Docs/Security-and-Privacy.md).
+
+## If something isn't working
+
+| You see | Do this |
 | --- | --- |
-| [Docs/Product-Requirements.md](Docs/Product-Requirements.md) | Problem, users, scope, requirements and success criteria |
-| [Docs/Architecture-and-Data.md](Docs/Architecture-and-Data.md) | Components, packages, data flow, store, bridge protocol, limits |
-| [Docs/Capture-and-Triage.md](Docs/Capture-and-Triage.md) | What is captured, how errors are normalised, grouped, ranked, correlated, filtered |
-| [Docs/Security-Checks.md](Docs/Security-Checks.md) | Secret exposure and endpoint/transport checks: rules, probes, allowlist, limits |
-| [Docs/API-Workbench.md](Docs/API-Workbench.md) | *Exploratory, not committed* — request history/replay/send/save idea for later |
-| [Docs/MCP-Contract.md](Docs/MCP-Contract.md) | MCP server tools, inputs, outputs, errors, OpenCode wiring |
-| [Docs/Error-Report-Format.md](Docs/Error-Report-Format.md) | Canonical JSON schema and copyable markdown format |
-| [Docs/UX-and-Workflows.md](Docs/UX-and-Workflows.md) | Extension surfaces, pairing, copy/clear, agent workflows |
-| [Docs/Security-and-Privacy.md](Docs/Security-and-Privacy.md) | Threat model for Inspect itself, redaction rules, permissions, retention |
-| [Docs/Testing-and-Release.md](Docs/Testing-and-Release.md) | Fixtures, golden tests, MCP contract tests, agent-loop proof, release gates |
-| [Docs/Decisions.md](Docs/Decisions.md) | Decision log and open questions to confirm |
-| [Docs/Roadmap.md](Docs/Roadmap.md) | Phases and milestones |
-| [TODO.md](TODO.md) | Ordered build actions |
-| [AGENTS.md](AGENTS.md) | Rules for every coding agent working in this repo |
+| **Inspect isn't running** | Open your coding agent, or run `pnpm pair`, which also starts it. |
+| **Token rejected** | Run `pnpm pair` again and paste the new one in Settings. |
+| `pnpm pair` can't reach the clipboard | Open `~/.inspect/bridge.json` and copy the `token` value. On Linux, installing `wl-clipboard` or `xclip` fixes it. |
+| No errors showing | Check that Capture is on for this site, then reload the page. |
+| Your agent doesn't know about Inspect | Start a new session, then check `claude mcp list`, `codex mcp list` or `opencode mcp list`. |
+| You updated the code | Run `pnpm install && pnpm build`, run `node packages/mcp-server/dist/index.js daemon stop`, press reload on Inspect in `chrome://extensions`, and start a new agent session. |
 
-## First proof
+Treat the token like a password. Don't paste it into chats, issues or screenshots.
 
-Replay fixture errors into the MCP server, wire it into OpenCode, and have an agent — using only Inspect tools — rank the planted errors correctly, point at the right fixture source lines, and report the planted secret exposure with the value still masked. Then do the same from the real extension on the same fixture page.
+## What works today
+
+| | |
+| --- | --- |
+| Chrome and Edge on macOS | Tested automatically |
+| Other Chromium browsers, Windows, Linux | Should work, not tested |
+| Claude Code | Found and fixed a real crash in the demo from live capture |
+| OpenCode | Connects and reads recorded errors; live capture not tested |
+| Codex, other MCP agents | Should work, not tested |
+| Firefox and Safari | Not supported |
+
+**Coming next:** more exposure checks, original file names through source maps, and optional active checks on sites you allow. See the [roadmap](Docs/Roadmap.md).
+
+Inspect is not a penetration testing tool. It doesn't attack sites, and it doesn't write fixes itself. It gives your agent the evidence.
+
+## What your agent can do
+
+| Tool | What it does |
+| --- | --- |
+| `status` | Is Inspect running and paired? |
+| `list_sessions` | Lists captured tabs |
+| `get_errors` | Ranked, grouped errors |
+| `get_error` | One error in full |
+| `wait_for_errors` | Waits for something new to break |
+| `get_breadcrumbs` | What happened on the page, in order |
+| `get_security_findings` | Exposure findings, masked |
+| `clear_errors` | Clears captured errors |
+
+Full details: [MCP contract](Docs/MCP-Contract.md).
+
+## Working on Inspect
+
+```sh
+pnpm build
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm -C packages/extension test:e2e   # real browser test, needs a Chromium browser
+```
+
+| Folder | What's inside |
+| --- | --- |
+| `packages/core` | Masking, grouping, ranking, exposure rules and reports. Pure TypeScript. |
+| `packages/mcp-server` | The local program and its MCP tools |
+| `packages/extension` | The browser extension: React, TypeScript and Tailwind |
+| `fixtures/broken-app` | The broken demo shop |
+| `Docs` | Plans, decisions and contracts |
+
+Read [AGENTS.md](AGENTS.md) before changing anything; it applies to people as well as agents. Good places to start are the [architecture](Docs/Architecture-and-Data.md), the [decision log](Docs/Decisions.md), [testing](Docs/Testing-and-Release.md) and the [open tasks](TODO.md). Use fake keys only in tests and issues.
+
+## Licence
+
+[MIT](LICENSE). The bundled Inter and JetBrains Mono fonts use the SIL Open Font License 1.1.

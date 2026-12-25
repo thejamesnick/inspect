@@ -10,6 +10,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { Breadcrumb, ErrorEvent, SecurityFinding, Session } from "@inspect/core";
+import { loadAllowlist, saveUserAllowlist } from "./allowlist.js";
 import type { Store } from "./store.js";
 
 export function inspectHome(): string {
@@ -388,11 +389,36 @@ export class Bridge {
       return;
     }
 
+    // Allowlist view/edit for the authenticated extension options page (D-024).
+    // Only the extension role reaches this point; role:"mcp" returned earlier.
+    if (msg.type === "allowlist.get" || msg.type === "allowlist.set") {
+      if (typeof msg.requestId !== "number" || !Number.isFinite(msg.requestId)) return;
+      const requestId = msg.requestId;
+      try {
+        const allowlist = msg.type === "allowlist.set" ? saveUserAllowlist(msg.entries) : { ok: true as const, allowlist: loadAllowlist() };
+        if (!allowlist.ok) {
+          this.send(ws, { type: "allowlist", requestId, ok: false, error: allowlist.error });
+          return;
+        }
+        this.send(ws, {
+          type: "allowlist",
+          requestId,
+          ok: true,
+          entries: allowlist.allowlist.userEntries,
+          defaults: allowlist.allowlist.defaults,
+          effective: allowlist.allowlist.entries,
+        });
+      } catch {
+        this.send(ws, { type: "allowlist", requestId, ok: false, error: "allowlist request failed" });
+      }
+      return;
+    }
+
     if (msg.type === "pong") return;
   }
 
   async stop(): Promise<void> {
-    for (const ws of [...this.sockets]) {
+    for (const ws of Array.from(this.sockets)) {
       try {
         ws.close(1001, "server stopping");
       } catch {

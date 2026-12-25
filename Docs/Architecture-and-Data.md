@@ -44,7 +44,7 @@ OpenCode 2.6.6 starts a local MCP server per open directory and does not pool se
 | --- | --- | --- |
 | `packages/core` (`@inspect/core`) | Browser + Node (pure) | Types, redaction, normalisation, fingerprint, grouping, ranking, hints, observed security rules, report formatter, probe result interpretation. No globals, no I/O. |
 | `packages/mcp-server` (`@inspect/mcp-server`) | Node 24 (stdio proxy + detached daemon) | Store, bridge, MCP tools, probe runner (network I/O lives only here), replay injector, daemon launcher |
-| `packages/extension` | Chromium MV3 | Page hooks, breadcrumbs, observed-rule runner, bridge client, popup, options, badge |
+| `packages/extension` | Chromium MV3, TypeScript, React UI | Page hooks, breadcrumbs, observed-rule runner, bridge client, React side panel/settings, badge |
 | `fixtures/broken-app` | Node http server + static page | Planted errors, failed requests, fake exposures, fallback `events.jsonl` |
 
 Dependency direction: extension → core; mcp-server → core. Core depends on nothing runtime-wise (small pure helpers inlined). This keeps the grouping/redaction logic single-sourced.
@@ -59,7 +59,7 @@ Dependency direction: extension → core; mcp-server → core. Core depends on n
 
 ## Data model
 
-Timestamps ISO-8601 UTC strings. IDs: `sessionId` = `<browserInstanceId>:<tabId>` (browserInstanceId random per extension install/session; tabId from `chrome.tabs` or generated if unavailable in content script); event `id` = monotonic seq within session (`<sessionId>#<seq>`).
+Timestamps ISO-8601 UTC strings. IDs: `sessionId` = `<browserInstanceId>:<tabId>:<originHash6>` (browserInstanceId random per extension install/session; tabId from `chrome.tabs`; short hash of the http(s) origin — one session per tab and origin, D-025); event `id` = monotonic seq within session (`<sessionId>#<seq>`).
 
 ```ts
 type Session = {
@@ -161,6 +161,8 @@ Client → server:
 - `{v:1, type:"events", sessionId, events: ErrorEvent[] | {errors: ErrorEvent[], breadcrumbs: Breadcrumb[], findings: SecurityFinding[], sessionPatch?: Partial<Session>}}` — extension sends already-redacted events; server re-validates length caps and redaction invariants.
 - `{v:1, type:"clear", sessionId, scope:"all"|"errors"|"findings"}`
 - `{v:1, type:"pong"}`
+- `{v:1, type:"allowlist.get", requestId}` — only on `role:"extension"` connections; asks the daemon for the current allowlist view (D-024).
+- `{v:1, type:"allowlist.set", requestId, entries: string[]}` — only on `role:"extension"` connections; replaces the **user entries** in `~/.inspect/allowlist.json` (the daemon validates every entry with the same parser as `allowlist.json` and writes atomically, mode 0600). Built-in loopback defaults are fixed and can never be removed. Invalid entries are rejected without echoing them.
 - `{v:1, type:"mcp", message: <JSON-RPC message>}` — only for `role:"mcp"` connections; relayed to/from the MCP `Server` instance owned by the daemon for that connection.
 
 Server → client:
@@ -168,17 +170,20 @@ Server → client:
 - `{v:1, type:"mcp-ready"}` — reply to an `role:"mcp"` hello instead of `welcome`.
 - `{v:1, type:"ack", sessionId, seq}`  (seq = last stored event seq)
 - `{v:1, type:"clear", sessionId, scope}`
+- `{v:1, type:"allowlist", requestId, ok: true, entries, defaults, effective}` — reply to `allowlist.get`/`allowlist.set` on success (`entries` = user entries, `effective` = defaults + user entries).
+- `{v:1, type:"allowlist", requestId, ok: false, error}` — reply on failure (never includes the submitted entries).
 - `{v:1, type:"ping"}`
 - `{v:1, type:"error", code, message}`
 - `{v:1, type:"mcp", message: <JSON-RPC message>}` — only on `role:"mcp"` connections.
 
-Rules: batches ≤ 50 events / ≤ 256 KB; frames over limit dropped with error; unknown fields ignored; server never echoes raw payloads in error messages. Extension queues up to 500 events in memory while bridge is down and flushes on reconnect (bounded, oldest dropped).
+Rules: batches ≤ 50 events / ≤ 256 KB; frames over limit dropped with error; unknown fields ignored; server never echoes raw payloads in error messages. Extension queues up to 500 events in memory while bridge is down and flushes on reconnect (bounded, oldest dropped). Allowlist edits are a user action from the extension options page only; the agent-facing MCP role has no allowlist write message or tool.
 
 ## Lifecycle and failure modes
 
 - **OpenCode launches `inspect-mcp`** (stdio proxy) via `type:"local"` config once per open directory. The proxy tries `bridge.json` → token hello as `role:"mcp"`. If no daemon answers, it spawns `inspect-mcp daemon` detached (stdio ignored) and retries for a few seconds. If it still cannot connect, it exits non-zero with a stderr error.
 - **Daemon startup race** → several proxies may spawn daemons at once. Token creation is exclusive-create so all processes converge on the same token; only the daemon that binds the port rewrites `bridge.json` with its pid. Losers see `EADDRINUSE`, verify that the listener is an Inspect daemon, and exit 0. If the port is held by something else, the daemon exits 2 and proxies report that the port is in use by an unknown process.
-- **Daemon stops / is killed** → its sockets close, proxies exit so OpenCode shows the server as disconnected; the extension reconnects with backoff (1s → 15s max) and shows "Disconnected" in popup; store is lost. OpenCode reloads/restarts the proxy, which starts a fresh daemon.
+- **Daemon stops / is killed** → its sockets close, proxies exit so OpenCode shows the server as disconnected; the extension reconnects with backoff (1s → 15s max) and shows "Inspect isn’t running" in the panel; store is lost. OpenCode reloads/restarts the proxy, which starts a fresh daemon.
+- **`inspect-mcp token`** (`pnpm pair`) starts the daemon if needed and copies the token to the clipboard; it never prints it (D-030).
 - **`inspect-mcp daemon status`** reports `{running, reachable, port, pid}` (never the token). **`inspect-mcp daemon stop`** sends SIGTERM to the pid from `bridge.json` and waits for the port to close.
 - **No extension connected** → `status` explains it; replay injector still works for tests.
 - **Multiple OpenCode directories** → each stdio proxy relays to the same daemon, so every workspace and the extension see one shared store.

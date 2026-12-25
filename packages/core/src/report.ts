@@ -87,7 +87,7 @@ function clip(s: string, n: number): string {
   return one.length > n ? `${one.slice(0, n)}…` : one;
 }
 
-function formatGroup(g: ErrorGroup, rank: number, rankById: Map<string, number>, opts: { includeNoise?: boolean } = {}): string[] {
+function formatGroup(g: ErrorGroup, rank: number, rankById: Map<string, number>): string[] {
   const sev = g.noise ? "noise" : g.severity;
   const lines: string[] = [];
   lines.push(`[${rank}] ${SEV_LABEL[sev] ?? sev.toUpperCase()}  ${g.title}   ×${g.count}`);

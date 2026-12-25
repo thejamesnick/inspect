@@ -5,7 +5,7 @@ Environment: macOS, Node 24.21.0, OpenCode 2.6.6 (shared background service), `@
 ## Wiring
 
 ```
-$ opencode mcp add inspect --global --env INSPECT_DEBUG=0 -- node /Users/user/Desktop/Experiments/Inspect/packages/mcp-server/dist/index.js
+$ opencode mcp add inspect --global --env INSPECT_DEBUG=0 -- node /path/to/inspect/packages/mcp-server/dist/index.js
 open MCP server "inspect" added to ~/.config/opencode/opencode.json
 $ opencode mcp list
 ✓ inspect  connected

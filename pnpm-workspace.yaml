@@ -1,2 +1,7 @@
 packages:
   - "packages/*"
+
+allowBuilds:
+  esbuild: true
+  # Only needed for --watch; the prebuilt binary is used and no install script runs.
+  "@parcel/watcher": false

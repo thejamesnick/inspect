@@ -1,0 +1,8 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "rules": {
+    "max-lines": ["error", { "max": 500, "skipBlankLines": false, "skipComments": false }],
+    "no-undef": "error"
+  },
+  "env": { "browser": true, "node": true, "webextensions": true }
+}

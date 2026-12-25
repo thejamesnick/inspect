@@ -4,7 +4,7 @@ Everything here is executable evidence. A TODO box is ticked only when the liste
 
 ## Fixture app (`fixtures/broken-app`)
 
-A small localhost site (plain HTML/JS served by `node fixtures/server.mjs`, default port 5188) that deliberately produces:
+A small localhost site (plain HTML/JS served by `node fixtures/broken-app/server.mjs`, default port 5188) that deliberately produces:
 
 | Planted thing | How it shows up | Expected arrangement |
 | --- | --- | --- |
@@ -53,9 +53,14 @@ Every fake secret value must be clearly fake and non-functional; none may be a r
 
 ### 4. Extension e2e (Phase 3)
 - Playwright (dev dependency) with persistent Chromium context loading the unpacked extension, or manual if extension support in bundled Chromium is limiting — record which was used.
+- Implemented in `packages/extension/tests/e2e.mjs` (Playwright, headless, temporary profile and `INSPECT_HOME`, free ports; never touches `~/.inspect`). The unpacked extension is loaded over CDP so branded browsers work too:
+  - `pnpm build && node packages/extension/tests/agent-loop.mjs` — manual proof with a real agent: needs a signed-in `claude` CLI and uses model credit. The agent may edit only a disposable fixture copy.
+  - `pnpm build && pnpm -C packages/extension test:e2e` — Chrome for Testing from the Playwright cache.
+  - `INSPECT_E2E_BROWSER=chrome` or `edge` — installed Google Chrome / Microsoft Edge. To run browsers in parallel, build once and call `node packages/extension/tests/e2e.mjs` directly.
+- Regression check: a disposable copy of the fixture is patched, the same click is repeated, and MCP must show only the patched error as resolved; reverting the patch must bring it back.
 - Steps: serve fixture app → enable capture for localhost site in extension (pair with token from test `~/.inspect/bridge.json`) → open fixture page → produce each planted event → assert via MCP tools that groups/findings appear with expected severity/counts and masked evidence → assert fixture raw secret not present in any payload/log.
-- Popup: badge count, Copy report copies expected markdown (clipboard read or assert formatter spy), Clear empties store, capture toggle stops events.
-- Negative: capture disabled site sends nothing; non-allowlisted "Run checks" disabled.
+- Popup opens from the toolbar icon; the sidebar opens only from its button, for one tab only; badge count, Copy all and Copy this error copy expected markdown (clipboard read or assert formatter spy), Clear empties store, capture toggle stops events.
+- Negative: capture disabled site sends nothing; non-allowlisted origins are reported as such and active checks are refused.
 
 ### 5. Agent-loop proof (the MVP gate)
 Recorded transcript (file under `fixtures/proofs/`):
@@ -84,3 +89,5 @@ Recorded transcript (file under `fixtures/proofs/`):
 2. Tests added/updated and passing (or manual evidence recorded for UI-only items).
 3. No raw fixture secrets in outputs/logs (invariant test).
 4. Docs reflect real behaviour; TODO ticked with proof pointer; unresolved items listed.
+
+For Phase 3, test the React side panel/settings in an unpacked MV3 extension: accessible controls, capture on/off, pairing/disconnect, masked findings, empty/loading/error states, copy and clear scoped to selected session, and service-worker reconnect. Build, typecheck, lint and test results must be recorded; a missing command or skipped check is not a pass. Break mode tests are Phase 6, as described in Break-Mode.md; they cannot substitute for the normal live-loop tests.

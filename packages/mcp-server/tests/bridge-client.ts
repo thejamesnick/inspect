@@ -88,7 +88,7 @@ export class TestBridgeClient {
   }
 
   private flush(): void {
-    for (const w of [...this.waiters]) {
+    for (const w of Array.from(this.waiters)) {
       const idx = this.queue.findIndex(w.pred);
       if (idx >= 0) {
         const [m] = this.queue.splice(idx, 1);

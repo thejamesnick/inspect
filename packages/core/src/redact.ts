@@ -38,7 +38,14 @@ export const SENSITIVE_QUERY_KEYS = new Set([
   "state", "nonce", "otp", "ticket",
 ]);
 
-/** Mask credentials in URLs: user:pass@host and sensitive query params. Never throws. */
+// `?key=value` / `&key=value` / `#key=value` for the keys above, wherever a URL appears in text.
+const SENSITIVE_PAIR_RE = new RegExp(`([?&#;](?:${[...SENSITIVE_QUERY_KEYS].join("|")})=)[^&#\\s"'<>]+`, "gi");
+
+function maskSensitivePairs(text: string): string {
+  return text.replace(SENSITIVE_PAIR_RE, `$1${BULLET.repeat(4)}`);
+}
+
+/** Mask credentials in URLs: user:pass@host and sensitive query/fragment params. Never throws. */
 export function redactUrl(raw: string): string {
   if (!raw) return raw;
   try {
@@ -47,13 +54,13 @@ export function redactUrl(raw: string): string {
       u.username = u.username || "user";
       u.password = BULLET.repeat(4);
     }
-    for (const key of [...u.searchParams.keys()]) {
+    for (const key of u.searchParams.keys()) {
       if (SENSITIVE_QUERY_KEYS.has(key.toLowerCase())) u.searchParams.set(key, BULLET.repeat(4));
     }
     // URL encodes bullets; decode the mask only.
-    return u.toString().replaceAll(encodeURIComponent(BULLET.repeat(4)), BULLET.repeat(4));
+    return maskSensitivePairs(u.toString().replaceAll(encodeURIComponent(BULLET.repeat(4)), BULLET.repeat(4)));
   } catch {
-    return raw.replace(/\/\/([^:/@\s]+):([^@\s]+)@/g, `//$1:${BULLET.repeat(4)}@`);
+    return maskSensitivePairs(raw).replace(/\/\/([^:/@\s]+):([^@\s]+)@/g, `//$1:${BULLET.repeat(4)}@`);
   }
 }
 
@@ -65,11 +72,17 @@ export function isSensitiveBodyKey(key: string): boolean {
   return SENSITIVE_BODY_KEY_RE.test(key);
 }
 
+/** Scrub before cutting, so a secret straddling the cut is still recognised. */
+function clipScrubbed(value: string): string {
+  const out = scrubKnownSecrets(value);
+  return out.length > 300 ? `${out.slice(0, 300)}…` : out;
+}
+
 /** Deep-redact a JSON-like value for safe previews. Bounded in depth/breadth/size. */
 export function deepRedact(value: unknown, depth = 0): unknown {
   if (depth > 4) return "[depth]";
   if (value === null || value === undefined) return value;
-  if (typeof value === "string") return value.length > 300 ? `${value.slice(0, 300)}…` : scrubKnownSecrets(value);
+  if (typeof value === "string") return clipScrubbed(value);
   if (typeof value === "number" || typeof value === "boolean") return value;
   if (typeof value === "bigint" || typeof value === "symbol") return String(value);
   if (typeof value === "function") return "[function]";
@@ -131,7 +144,17 @@ export function scrubKnownSecrets(text: string): string {
   for (const re of SCRUB_PATTERNS) {
     out = out.replace(re, (m) => maskSecret(m));
   }
-  return out;
+  return maskSensitivePairs(out);
+}
+
+/** Mask values of secret-like names in bodies that are not valid JSON (form-encoded, KEY=VALUE lines, malformed JSON). */
+function maskSensitiveTextFields(text: string): string {
+  const mask = `${BULLET.repeat(6)} (redacted)`;
+  return text
+    .replace(/(^|[&\n])([^=&\s]{1,80})=[^&\n]+/g, (m, sep: string, key: string) => (isSensitiveBodyKey(key) ? `${sep}${key}=${mask}` : m))
+    .replace(/"([^"\\]{1,80})"(\s*:\s*)(?:"(?:[^"\\]|\\.)*"?|[^\s",{}[\]]+)/g, (m, key: string, colon: string) =>
+      isSensitiveBodyKey(key) ? `"${key}"${colon}"${mask}"` : m,
+    );
 }
 
 /** Produce a safe, bounded preview of arbitrary body text (may be JSON, HTML, plain). */
@@ -144,10 +167,13 @@ export function redactBodyPreview(text: string | undefined | null, maxChars = 20
       const parsed: unknown = JSON.parse(trimmed);
       out = JSON.stringify(deepRedact(parsed));
     } catch {
-      // fall through to textual scrubbing
+      out = maskSensitiveTextFields(out);
     }
+  } else {
+    out = maskSensitiveTextFields(out);
   }
   out = scrubKnownSecrets(out);
+  // eslint-disable-next-line no-control-regex -- deliberately strips NUL bytes from captured text
   out = out.replace(/\u0000/g, "");
   if (out.length > maxChars) {
     const cut = Math.min(maxChars, out.length);

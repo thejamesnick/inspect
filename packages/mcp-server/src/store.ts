@@ -278,7 +278,7 @@ export class Store {
       st.findings.clear();
     }
     st.clearedAt = st.clearedAt ?? this.now();
-    for (const w of [...this.waiters]) {
+    for (const w of Array.from(this.waiters)) {
       if (w.sessionId && w.sessionId !== sessionId) continue;
       this.resolveWaiter(w, { changed: true, reason: "cleared", latestSeq: st.lastSeq });
     }
@@ -367,7 +367,7 @@ export class Store {
   }
 
   private notify(ev: { sessionId: string; seq: number; newError: boolean; groupCountChanged: boolean }): void {
-    for (const w of [...this.waiters]) {
+    for (const w of Array.from(this.waiters)) {
       if (w.sessionId && w.sessionId !== ev.sessionId) continue;
       if (w.afterSeq > 0 && ev.seq <= w.afterSeq) continue;
       let reason: WaitResult["reason"] | undefined;
