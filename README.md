@@ -8,12 +8,24 @@ Inspect also points out what your site is exposing, such as secret keys in your 
 
 Everything stays on your computer. No account, no cloud, no telemetry.
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="fixtures/proofs/ui-refresh/after/9-popup-errors-dark.png">
-    <img src="fixtures/proofs/ui-refresh/after/9-popup-errors-light.png" width="380" alt="The Inspect popup showing five errors. The top one is open and shows the click, the failed request and the crash that followed.">
-  </picture>
-</p>
+<table>
+  <tr>
+    <th>What broke, and what led to it</th>
+    <th>What your site is exposing</th>
+  </tr>
+  <tr valign="top">
+    <td><picture>
+      <source media="(prefers-color-scheme: dark)" srcset="Docs/images/errors-dark.png">
+      <img src="Docs/images/errors-light.png" width="380" alt="The Inspect popup with five errors. The top one is open and shows the click, the failed request and the crash that followed.">
+    </picture></td>
+    <td><picture>
+      <source media="(prefers-color-scheme: dark)" srcset="Docs/images/exposure-dark.png">
+      <img src="Docs/images/exposure-light.png" width="380" alt="The Exposure view with four findings. The top one is a masked Stripe key, with why it matters and how to fix it.">
+    </picture></td>
+  </tr>
+</table>
+
+<sub>Captured from the demo shop in this repo. The keys are fake.</sub>
 
 > **Early version (0.1.0).** It works in Chrome and Edge, and you install it from source. See [what works today](#what-works-today).
 
@@ -75,6 +87,13 @@ pnpm pair
 
 Click the Inspect icon, paste the token and press **Connect**. You should see **Inspect is running**. You only do this once.
 
+<p align="center">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="Docs/images/pairing-dark.png">
+      <img src="Docs/images/pairing-light.png" width="380" alt="The first-run screen, with a box for the pairing token and a Connect button.">
+    </picture>
+</p>
+
 ## Use it on your project
 
 There is nothing to add to your project's code.
@@ -95,6 +114,15 @@ Before you ship, try: *"Check Inspect for anything we're exposing."*
 **No agent open?** Press **Copy this error** or **Copy all** and paste the report anywhere.
 
 **Want it beside the page?** Press the sidebar button at the top right of the popup. It stays on that tab only.
+
+**Want to change something?** Settings has your paired connection, the sites with capture on, and which exposure checks run.
+
+<p align="center">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="Docs/images/settings-dark.png">
+      <img src="Docs/images/settings-light.png" width="760" alt="The settings page: pairing, sites with capture on, allowlist, exposure checks and port.">
+    </picture>
+</p>
 
 ### Try it on the demo first
 
