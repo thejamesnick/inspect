@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Inspect fixture — broken checkout</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 2rem; max-width: 40rem; }
+      button { padding: 0.4rem 0.8rem; }
+      #total { font-weight: 700; }
+    </style>
+    <script>
+      // Deliberately fake fixture values — NOT real credentials.
+      // Positive: matches the Stripe live-secret shape, should be flagged (masked).
+      window.__FIXTURE_STRIPE_KEY = "sk_live_TESTONLYfixtureKey0001";
+      // Negative: publishable key, must NOT be flagged.
+      window.__FIXTURE_PUBLISHABLE = "pk_live_TESTONLYpublishable000";
+    </script>
+  </head>
+  <body>
+    <h1>Checkout (fixture)</h1>
+    <p id="greeting">Loading profile…</p>
+    <p>Cart total: <span id="total">$0</span></p>
+    <button id="apply-coupon" type="button">Apply coupon</button>
+    <!-- Missing asset on purpose → 404 asset error -->
+    <img src="/img/logo.png" alt="Fixture logo (missing)" />
+    <script src="/cart.js"></script>
+    <script src="/app.js"></script>
+  </body>
+</html>
